@@ -310,6 +310,12 @@ impl TsuitateSolver {
             });
         }
 
+        // 攻め方が逆に詰まされている盤面がある → その盤面では攻め方の負け（Issue #6）
+        if meta.any_attacker_checkmated() {
+            self.log(current_depth, "攻め方が詰まされた盤面あり → 失敗".to_string());
+            return None;
+        }
+
         if remaining_depth == 0 {
             self.log(current_depth, format!(
                 "深さ上限到達 (メタポジション数={})", meta.positions.len()

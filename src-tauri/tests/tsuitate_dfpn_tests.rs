@@ -7,7 +7,7 @@ use serde::Deserialize;
 use tsuitate_solver_lib::shogi::position::Position;
 use tsuitate_solver_lib::shogi::types::*;
 use tsuitate_solver_lib::solver::metaposition::MetaPosition;
-use tsuitate_solver_lib::solver::solution::SolutionNode;
+use tsuitate_solver_lib::solver::solution::{Observation, SolutionNode};
 use tsuitate_solver_lib::solver::tsuitate_dfpn::{TsuitateDfpnResult, TsuitateDfpnSolver};
 
 /// sample-questions の JSON 形式
@@ -548,4 +548,108 @@ fn tsuitate_dfpn_inner_second_solution_after_board_move() {
             question
         );
     }
+}
+
+// ============================================================================
+// Issue #6: 攻め方が逆に詰まされる局面を詰みとして返していた
+// ============================================================================
+
+fn issue6_position() -> Position {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("issue6_attacker_mated.json");
+    load_question(&path)
+}
+
+/// ▲6三金 → (NoCapture) → ▲5五歩打 → (Captured 5五) の情報集合には、
+/// △同銀が4六の先手玉への逆王手になり先手玉が詰む局面が含まれる。
+/// 攻め方の手番で手番側（＝攻め方）が詰んでいるのは攻め方の負けであって、
+/// 玉方の詰みとして数えてはならない
+#[test]
+fn issue6_attacker_mated_is_not_checkmate() {
+    let meta = MetaPosition::new(issue6_position());
+
+    let gold_63 = Move::normal(Square::new(6, 2), Square::new(6, 3), false, PieceKind::Gold);
+    let (legal, _) = meta.apply_attack_move_split(gold_63);
+    let after_gold = legal
+        .expand_defense_moves(gold_63)
+        .into_iter()
+        .find(|(obs, _)| *obs == Observation::NoCapture)
+        .map(|(_, m)| m)
+        .expect("▲6三金の NoCapture 分岐があるはず");
+
+    let pawn_55 = Move::drop(Square::new(5, 5), PieceKind::Pawn);
+    let (legal, _) = after_gold.apply_attack_move_split(pawn_55);
+    let captured: Vec<MetaPosition> = legal
+        .expand_defense_moves(pawn_55)
+        .into_iter()
+        .filter(|(obs, _)| matches!(obs, Observation::Captured { .. }))
+        .map(|(_, m)| m)
+        .collect();
+    assert!(!captured.is_empty(), "▲5五歩打の Captured 分岐があるはず");
+
+    let mut saw_attacker_mated = false;
+    for branch in &captured {
+        if branch.any_attacker_checkmated() {
+            saw_attacker_mated = true;
+            assert!(
+                !branch.all_effectively_checkmate(),
+                "攻め方が詰まされた情報集合を詰みとして扱ってはならない"
+            );
+            assert!(!branch.all_checkmate());
+        }
+    }
+    assert!(saw_attacker_mated, "△同銀で先手玉が詰む局面が含まれるはず");
+}
+
+/// 同局面の最短解は奇数手で、どの攻め方手番の情報集合でも攻め方は詰まされていない
+#[test]
+fn issue6_solution_has_odd_depth_and_no_attacker_mate() {
+    let meta = MetaPosition::new(issue6_position());
+    let mut solver = TsuitateDfpnSolver::new(10_000_000, cancel_after(120));
+    let solution = solver.solve_to_solution(&meta, true);
+    assert!(solution.found, "{}", solution.message);
+    let tree = solution.tree.expect("手順木があるはず");
+    let depth = tree.max_moves();
+    assert_eq!(depth % 2, 1, "詰将棋の手数は奇数のはず（got {}）", depth);
+    assert_ne!(depth, 4);
+
+    fn leaf_depths_are_odd(node: &SolutionNode) {
+        match node {
+            SolutionNode::Checkmate { depth, .. } => {
+                assert_eq!(depth % 2, 1, "詰み上がりの手数は奇数のはず（got {}）", depth)
+            }
+            SolutionNode::AttackMove { branches, .. } => {
+                for b in branches {
+                    leaf_depths_are_odd(&b.continuation);
+                }
+            }
+        }
+    }
+    leaf_depths_are_odd(&tree);
+}
+
+/// 攻め方の手番で攻め方の玉が詰んでいる単一局面は、詰みではなく不詰
+#[test]
+fn attacker_to_move_and_mated_is_disproven() {
+    let mut pos = Position::new();
+    // 先手玉 1九、後手の金 1八・2八 で先手玉は詰み（手番は先手）
+    pos.set_piece(Square::new(1, 9), Piece::new(Color::Sente, PieceKind::King));
+    pos.set_piece(Square::new(1, 8), Piece::new(Color::Gote, PieceKind::Gold));
+    pos.set_piece(Square::new(2, 8), Piece::new(Color::Gote, PieceKind::Gold));
+    pos.set_piece(Square::new(1, 7), Piece::new(Color::Gote, PieceKind::Pawn));
+    // 後手玉 5一
+    pos.set_piece(Square::new(5, 1), Piece::new(Color::Gote, PieceKind::King));
+    pos.sente_hand.add(PieceKind::Gold);
+    pos.side_to_move = Color::Sente;
+    assert!(pos.is_checkmate(), "前提: 先手玉が詰んでいる");
+
+    let meta = MetaPosition::new(pos);
+    assert!(meta.any_attacker_checkmated());
+    assert!(!meta.all_effectively_checkmate());
+    assert!(!meta.all_checkmate());
+
+    let mut solver = TsuitateDfpnSolver::new(1_000_000, no_cancel());
+    assert_eq!(solver.solve(&meta), TsuitateDfpnResult::Disproven);
 }

@@ -1226,6 +1226,12 @@ impl TsuitateDfpnSolver {
             }
             return;
         }
+        // 攻め方が逆に詰まされている盤面がある → その盤面では攻め方の負けなので
+        // 情報集合全体でも詰みは強制できない（深さ非依存の反証。Issue #6）
+        if meta.any_attacker_checkmated() {
+            self.store_or(hash, INF, 0, INF);
+            return;
+        }
         if meta.positions.len() > MAX_META_POSITIONS {
             self.store_or(hash, INF, 0, INF);
             return;

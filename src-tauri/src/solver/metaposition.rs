@@ -131,19 +131,43 @@ impl MetaPosition {
         result
     }
 
-    /// 全ての盤面で詰んでいるか
+    /// 全ての盤面で玉方（後手）が詰んでいるか
+    ///
+    /// 攻め方（先手）の手番の盤面は常に false 扱い。`Position::is_checkmate` は
+    /// 手番側が詰んでいるかを見るので、攻め方の手番で真になるのは
+    /// 「攻め方が逆に詰まされた」ときであり、攻め方の成功ではない（Issue #6）
     pub fn all_checkmate(&self) -> bool {
-        !self.positions.is_empty() && self.positions.iter().all(|pos| pos.is_checkmate())
+        !self.positions.is_empty()
+            && self
+                .positions
+                .iter()
+                .all(|pos| pos.side_to_move == Color::Gote && pos.is_checkmate())
+    }
+
+    /// いずれかの盤面で攻め方（先手）が逆に詰まされているか
+    ///
+    /// 攻め方の手番の情報集合で真なら、その盤面では攻め方はもう指せない（負け）ので、
+    /// 情報集合全体で詰みを強制できない（深さによらない反証）
+    pub fn any_attacker_checkmated(&self) -> bool {
+        self.positions
+            .iter()
+            .any(|pos| pos.side_to_move == Color::Sente && pos.is_checkmate())
     }
 
     /// 全ての盤面で実質的に詰んでいるか（詰みまたは全応手が無駄合い）
     /// expand_defense_moves より高速: 非詰み局面が見つかった時点で即座にfalseを返す
+    ///
+    /// 詰みとして数えるのは玉方（後手）の手番の盤面だけ。攻め方の手番の盤面で
+    /// 手番側が詰んでいるのは攻め方が逆に詰まされた状態なので false（Issue #6）
     pub fn all_effectively_checkmate(&self) -> bool {
         if self.positions.is_empty() {
             return false;
         }
         for pos in &self.positions {
             let defender_color = pos.side_to_move;
+            if defender_color != Color::Gote {
+                return false; // 攻め方の手番 = 玉方の詰みではない
+            }
             if !pos.is_in_check(defender_color) {
                 return false; // 王手でなければ詰みではない
             }
