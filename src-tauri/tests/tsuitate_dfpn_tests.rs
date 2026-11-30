@@ -471,9 +471,11 @@ fn yodume_questions_dir() -> PathBuf {
         .join("yodume_questions")
 }
 
-/// yodume_questions/2.json:
+/// yodume_questions/2.json（▲２一飛打 → Captured(2一) → ▲２二金打 で3手詰め）:
 /// - 無駄合い変形（▲１一飛打→NoCapture→...）は余詰めと判定しない
-/// - 内部ORノードでの別手順（▲２二銀打 vs ▲２二金打）は余詰めとして検出する
+/// - 最終手の別手順（▲２二金打 に対する ▲２二銀打）は余詰めの対象外
+///   （`SolutionNode::is_final_move` のノードは余詰め走査しない）ので、
+///   余詰めなしと判定する
 #[test]
 #[ignore]
 fn tsuitate_dfpn_yodume_question_02() {
@@ -499,9 +501,13 @@ fn tsuitate_dfpn_yodume_question_02() {
     if let Some(second) = &solution.second_tree {
         println!("\n=== 2つ目の解（余詰め）===");
         print_solution_tree(second, 0);
-    } else {
-        panic!("内部ORノードの余詰め（▲２二銀打）が検出されるべき");
+        panic!("最終手の別手順（▲２二銀打）や無駄合い変形は余詰めと判定しないはず");
     }
+    assert!(
+        solution.message.contains("余詰めなし"),
+        "余詰めなしと判定されるはず: {}",
+        solution.message
+    );
 }
 
 /// 内部ORノードの余詰め検出が「盤上の駒の移動」でも働くこと（回帰テスト）。
