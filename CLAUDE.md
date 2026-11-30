@@ -142,6 +142,7 @@ GUIおよびベンチマークで使用する df-pn (Depth-First Proof Number Se
 ## 既知の重要な実装上の注意
 
 - `is_square_attacked()` (movegen.rs): 非対称駒（金・銀・桂・歩・香）は、ターゲットマスから攻撃者を探す際に**相手側**のオフセットを使う必要がある
+- `Position::is_checkmate()` は**手番側**が詰んでいるかを見る。攻め方手番の情報集合で真になるのは「攻め方が逆に詰まされた」ときなので、`MetaPosition::all_checkmate` / `all_effectively_checkmate` は玉方（後手）手番の盤面しか詰みとして数えない。攻め方手番で攻め方が詰んでいる盤面を含む情報集合は `any_attacker_checkmated` で検出して深さ非依存の反証にする（Issue #6: 逆王手で先手玉が詰む変化を詰みと数え、偶数手の「詰み」を返していた）
 - `make_move`/`unmake_move`: 玉は持ち駒に加えない（玉の捕獲はソルバーの探索上発生しうるが、持ち駒に加えると不正な状態になる）
 - 解の手順木の `MoveData` から `Move` を復元して情報集合に適用するときは、必ず `md_to_move`（盤上手の駒種を meta から解決する）を使う。`moved_piece_kind` はコメント上「表示用」だが `Move` の Eq/Hash に参加しているため、駒種を落とした手は `Position::try_make_legal` で全局面が不合法と判定され、観測分岐の走査が**静かに**止まる（余詰めの見逃しを「完全作」として確定報告する）。復元できないときは代用せず `second_search_aborted` を立てて「判定不能」にすること。除外手の照合（from/to/成/打ちしか見ない）には駒種を持たない `ExclusionKey` を使う — **指せない型**にして取り違えを型で防いでいるので、ここから `Move` を作らないこと
 - 情報集合に1手を適用する合法性判定は `Position::try_make_legal`（判定と着手を兼ねてクローン1回）。`is_legal_move` はその薄いラッパで、`tests/shogi_tests.rs` の `is_legal_move_matches_generate_legal_moves` が全マス×全駒種で `generate_legal_moves` との一致を検査している。判定ロジックを `apply_attack_move_split` 側に写して二重管理にしないこと（総当たりテストが本番経路を守らなくなる）

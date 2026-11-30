@@ -511,6 +511,14 @@ impl TsuitateDfpnPlusSolver {
             }
             return;
         }
+        // 攻め方が逆に詰まされている盤面がある → 詰みは強制できない（Issue #6）
+        if meta.any_attacker_checkmated() {
+            self.or_table.insert(OrEntry {
+                key: hash, pn: INF, dn: 0, proof_hand: [0; 7],
+                generation: self.or_table.generation, amount: self.nodes_searched as u32,
+            });
+            return;
+        }
         if meta.positions.len() > MAX_META_POSITIONS {
             self.or_table.insert(OrEntry {
                 key: hash, pn: INF, dn: 0, proof_hand: [0; 7],
